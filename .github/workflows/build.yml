@@ -21,9 +21,11 @@ jobs:
       - name: Dependencias
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq git openssl python3 kpartx ccache
+          sudo apt-get install -y -qq git openssl python3 kpartx ccache e2fsprogs
           # En Ubuntu 24.04 qemu-user-static no viene; qemu-user + binfmt sirve igual
           sudo apt-get install -y -qq qemu-user-static || sudo apt-get install -y -qq qemu-user binfmt-support
+          # simg2img: convertir la imagen sparse del rootfs a raw
+          sudo apt-get install -y -qq android-sdk-libsparse-utils || true
           sudo modprobe loop || true
 
       # El kernel son 40 minutos: con el ccache y los .apk cacheados, cada
@@ -40,6 +42,8 @@ jobs:
         env:
           UI: ${{ vars.UI || 'xfce4' }}
           FILESYSTEM: ${{ vars.FILESYSTEM || 'ext4' }}
+          SD: ${{ vars.SD || '0' }}
+          SD_ROOTFS_SIZE: ${{ vars.SD_ROOTFS_SIZE || '3G' }}
         run: sh build.sh
 
       - name: Log del build (siempre, por si falla)
