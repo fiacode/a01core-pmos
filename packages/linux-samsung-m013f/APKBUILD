@@ -1,0 +1,74 @@
+# Reference: <https://postmarketos.org/vendorkernel>
+# Kernel config based on: /proc/config.gz from SM-M013F (M013FDDU7AWA1)
+
+maintainer="Obito <obito@cyberdeck.local>"
+pkgname=linux-samsung-m013f
+pkgver=4.14.141
+pkgrel=1
+pkgdesc="Samsung Galaxy M01 Core kernel fork"
+arch="armv7"
+_carch="arm"
+_flavor="samsung-m013f"
+url="https://github.com/almondnguyen/android_kernel_samsung_a01core"
+license="GPL-2.0-only"
+options="!strip !check !tracedeps pmb:cross-native"
+makedepends="
+	bash
+	bc
+	bison
+	devicepkg-dev
+	findutils
+	flex
+	gcompat
+	linux-headers
+	openssl-dev
+	perl
+	xz
+"
+
+_repository="android_kernel_samsung_a01core"
+_commit="108ef42fe3b7d68c7c8872e097065d3d0cbc0f3a"
+_config="config-$_flavor.$arch"
+source="
+	$pkgname-$_commit.tar.gz::https://github.com/almondnguyen/$_repository/archive/$_commit.tar.gz
+	$_config
+	fix-assembly-flags.patch
+	fix-check-lxdialog.patch
+	fix-dtb-generation.patch
+	fix-mtkfb-display.patch
+"
+builddir="$srcdir/$_repository-$_commit"
+_outdir="out"
+
+prepare() {
+	default_prepare
+	REPLACE_GCCH=0 . downstreamkernel_prepare
+}
+
+build() {
+	unset LDFLAGS
+	make -j4 O="$_outdir" ARCH="$_carch" CC="${CC:-gcc}" \
+		KCFLAGS="-w" CONFIG_SECTION_MISMATCH_WARN_ONLY=y \
+		KBUILD_BUILD_VERSION="$((pkgrel + 1))-postmarketOS"
+}
+
+package() {
+	downstreamkernel_package "$builddir" "$pkgdir" "$_carch" \
+		"$_flavor" "$_outdir"
+	make modules_install dtbs_install \
+		O="$_outdir" \
+		ARCH="$_carch" \
+		INSTALL_PATH="$pkgdir"/boot \
+		INSTALL_MOD_PATH="$pkgdir" \
+		INSTALL_MOD_STRIP=1 \
+		INSTALL_DTBS_PATH="$pkgdir"/boot/dtbs
+	rm -f "$pkgdir"/lib/modules/*/build "$pkgdir"/lib/modules/*/source
+}
+sha512sums="
+80e99cf1341742def68c771da5b9a0967a657a592a781369a380168eb1b3d7b3900eb8091eb007baea5614c913517b2931c19e924e43497074fdce2d9248f18b  linux-samsung-m013f-108ef42fe3b7d68c7c8872e097065d3d0cbc0f3a.tar.gz
+e164a528f11303d2a8257966460df3182f6297d526fc833f10aa2deec9b27d650e76eaff22dd245f7b6a1afe0230169ab902ae338a964bc69323e83cafbc39b6  config-samsung-m013f.armv7
+ab05f64fb8335e3470359dfcf7e11bf545e7800b350cf19ee722c714f2072cb3ebbd898717eeac98de745bd71926285be349188fd8c9d65b9c73197cb1e93ff7  fix-assembly-flags.patch
+182be3c596b9cc267ac108d7cf03fc8c328ccc6b36770800e4dcedea8d1bb65e3f5eacf590c2948f58b1418cc60a1670ba77dde8c259e428d158c31b6e1dbaf5  fix-check-lxdialog.patch
+a7df8f35a946f68120fa9165089477b56e36458472fe5f5e3305093a91eede2aac36845bf20876886db9956e4c4f65c851f286089860efef86fc0fce3f3906cb  fix-dtb-generation.patch
+7da4cb1e735af86503a49c8b2e4aeb0c49e3d44c2c17d1df8c482d8bb15ed00d9e8bae69cde9f494e51a01c7f948ba8f3ed0e88686b04afd524a0d90f0ec194c  fix-mtkfb-display.patch
+"

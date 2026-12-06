@@ -1,0 +1,35 @@
+# Reference: <https://postmarketos.org/deviceinfo>
+# Please use double quotes only.
+
+deviceinfo_format_version="0"
+deviceinfo_name="Samsung Galaxy M01 Core"
+deviceinfo_manufacturer="Samsung"
+deviceinfo_codename="samsung-m013f"
+deviceinfo_year="2020"
+deviceinfo_dtb="mt6739"
+deviceinfo_arch="armv7"
+
+# Device related
+deviceinfo_chassis="handset"
+deviceinfo_external_storage="true"
+deviceinfo_initfs_compression="gzip"
+deviceinfo_screen_width="720"
+deviceinfo_screen_height="1480"
+
+# Bootloader related
+deviceinfo_flash_method="heimdall-bootimg"
+deviceinfo_generate_bootimg="true"
+deviceinfo_flash_pagesize="2048"
+deviceinfo_header_version="2"
+deviceinfo_flash_offset_base="0x40000000"
+deviceinfo_flash_offset_kernel="0x00008000"
+deviceinfo_flash_offset_ramdisk="0x05000000"
+deviceinfo_flash_offset_second="0x00f00000"
+deviceinfo_flash_offset_tags="0x04000000"
+deviceinfo_flash_offset_dtb="0x04000000"
+deviceinfo_bootimg_append_seandroidenforce="true"
+deviceinfo_flash_heimdall_partition_kernel="boot"
+deviceinfo_flash_heimdall_partition_rootfs="userdata"
+deviceinfo_flash_heimdall_partition_vbmeta="vbmeta"
+deviceinfo_flash_sparse="true"
+deviceinfo_create_initfs_extra="true"

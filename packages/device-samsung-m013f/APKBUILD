@@ -1,0 +1,35 @@
+# Reference: <https://postmarketos.org/devicepkg>
+# Port for the Samsung Galaxy A01 Core (SM-A013F/G/M) and the Galaxy M01 Core
+# (SM-M013F): same board, MediaTek MT6739.
+# Sources: Minha-D/postmarketOS-samsung-m013f and MADHacker912/cyberos-m013f
+maintainer="itsfrancito"
+pkgname=device-samsung-m013f
+pkgdesc="Samsung Galaxy A01 Core / M01 Core (MediaTek MT6739)"
+pkgver=1
+pkgrel=0
+url="https://nura.eco"
+license="MIT"
+arch="armv7"
+options="!check !archcheck !strip"
+depends="
+	linux-samsung-m013f
+	mkbootimg
+	postmarketos-base
+"
+makedepends="devicepkg-dev"
+source="
+	deviceinfo
+	kernel-cmdline.conf
+"
+
+build() {
+	devicepkg_build $startdir $pkgname
+}
+
+package() {
+	devicepkg_package $startdir $pkgname
+}
+
+# Recomputed by "pmbootstrap checksum" in CI
+sha512sums="
+"
