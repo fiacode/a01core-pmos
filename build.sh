@@ -9,6 +9,12 @@ WORKDIR="${WORKDIR:-$PWD}"
 OUT="$WORKDIR/out"
 export PATH="$HOME/.local/bin:$PATH"
 
+# La particion BOOT del telefono mide 32 MB: si la imagen no entra, hay que
+# probar con una UI mas liviana. UI=none deja solo la initfs con shell.
+UI="${UI:-xfce4}"
+FILESYSTEM="${FILESYSTEM:-ext4}"
+export UI FILESYSTEM
+
 echo "== pmbootstrap =="
 if ! command -v pmbootstrap >/dev/null 2>&1; then
     git clone --depth 1 https://gitlab.nura.eco/nura/pmbootstrap.git "$HOME/pmbootstrap"
@@ -31,14 +37,14 @@ pmbootstrap config user cheip
 pmbootstrap config hostname cheip-os
 pmbootstrap config timezone America/Asuncion
 pmbootstrap config locale es_PY.UTF-8
-pmbootstrap config ui xfce4
+pmbootstrap config ui "$UI"
 pmbootstrap config service_manager openrc
 
 echo "== kernel y device =="
 pmbootstrap build linux-samsung-m013f device-samsung-m013f
 
 echo "== instalacion y export =="
-pmbootstrap install --password cyberdeck --filesystem ext4
+pmbootstrap install --password cyberdeck --filesystem "$FILESYSTEM"
 rm -rf "$OUT"
 pmbootstrap export "$OUT"
 ls -la "$OUT"
