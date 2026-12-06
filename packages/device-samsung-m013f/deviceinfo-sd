@@ -17,7 +17,7 @@ deviceinfo_screen_width="720"
 deviceinfo_screen_height="1480"
 
 # Bootloader related
-deviceinfo_kernel_cmdline="root=/dev/mmcblk1p1 rootfstype=ext4 bootopt=64S3,32S1,32S1 androidboot.selinux=permissive consoleblank=0"
+deviceinfo_kernel_cmdline="root=/dev/mmcblk1 rootfstype=ext4 bootopt=64S3,32S1,32S1 androidboot.selinux=permissive consoleblank=0"
 deviceinfo_flash_method="heimdall-bootimg"
 deviceinfo_generate_bootimg="true"
 deviceinfo_flash_pagesize="2048"
