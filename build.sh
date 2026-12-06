@@ -13,7 +13,10 @@ export PATH="$HOME/.local/bin:$PATH"
 # probar con una UI mas liviana. UI=none deja solo la initfs con shell.
 UI="${UI:-xfce4}"
 FILESYSTEM="${FILESYSTEM:-ext4}"
-export UI FILESYSTEM
+# Timeout de pmbootstrap en segundos: el kernel compila en silencio y el default
+# de CI (900 s) lo mata a mitad de camino.
+PMB_TIMEOUT="${PMB_TIMEOUT:-5400}"
+export UI FILESYSTEM PMB_TIMEOUT
 
 echo "== pmbootstrap =="
 if ! command -v pmbootstrap >/dev/null 2>&1; then
@@ -41,7 +44,9 @@ pmbootstrap config ui "$UI"
 pmbootstrap config service_manager openrc
 
 echo "== kernel y device =="
-pmbootstrap build linux-samsung-m013f device-samsung-m013f
+# El kernel compila en silencio: sin subir el timeout, pmbootstrap lo mata a los
+# 900 s (que es el default cuando detecta CI).
+pmbootstrap -t "$PMB_TIMEOUT" build linux-samsung-m013f device-samsung-m013f
 
 echo "== instalacion y export =="
 pmbootstrap install --password cyberdeck --filesystem "$FILESYSTEM"
