@@ -73,22 +73,35 @@ rm -rf "$OUT"
 pmbootstrap export "$OUT"
 ls -la "$OUT"
 
-if [ "$SD" = "1" ]; then
-    echo "== rootfs para la microSD =="
-    ROOTFS="$(ls "$OUT"/*.img 2>/dev/null | grep -v -E "boot\.img$" | head -1)"
-    RAW="$OUT/rootfs-sd.img"
-    if head -c 4 "$ROOTFS" | od -An -tx4 | grep -qi "3aff26ed"; then
+# Reduce la imagen del rootfs: la de USERDATA sale de 12 GB (poco usada) y la
+# escritura por Odin/fastboot tardaria Ages; 3 GB alcanzan de sobra y la
+# particion destino es mas grande que el filesystem.
+shrink_rootfs() {
+    src="$1"
+    dst="$2"
+    size="$3"
+    echo "== reduciendo el rootfs a $size =="
+    if head -c 4 "$src" | od -An -tx4 | grep -qi "3aff26ed"; then
         echo "la imagen es sparse: se convierte a raw"
-        simg2img "$ROOTFS" "$RAW"
+        simg2img "$src" "$dst"
     else
-        cp "$ROOTFS" "$RAW"
+        cp "$src" "$dst"
     fi
-    e2fsck -fy "$RAW" || true
-    resize2fs -f "$RAW" "$SD_ROOTFS_SIZE"
-    truncate -s "$SD_ROOTFS_SIZE" "$RAW"
-    e2fsck -fy "$RAW" || true
+    e2fsck -fy "$dst" || true
+    resize2fs -f "$dst" "$size"
+    truncate -s "$size" "$dst"
+    e2fsck -fy "$dst" || true
+}
+
+if [ "$SD" = "1" ]; then
+    ROOTFS="$(ls "$OUT"/*.img 2>/dev/null | grep -v -E "boot\.img$" | head -1)"
+    shrink_rootfs "$ROOTFS" "$OUT/rootfs-sd.img" "$SD_ROOTFS_SIZE"
     rm -f "$ROOTFS"
-    mv "$RAW" "$OUT/rootfs-sd.img"
+    ls -la "$OUT"
+elif [ -n "${SHRINK:-}" ]; then
+    ROOTFS="$(ls "$OUT"/*.img 2>/dev/null | grep -v -E "boot\.img$" | head -1)"
+    shrink_rootfs "$ROOTFS" "$OUT/rootfs.img" "$SHRINK"
+    rm -f "$ROOTFS"
     ls -la "$OUT"
 fi
 

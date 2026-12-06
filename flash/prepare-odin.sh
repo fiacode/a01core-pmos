@@ -25,7 +25,7 @@ echo "rootfs    : $(basename "$ROOTFS") $(du -h "$ROOTFS" | cut -f1)"
 
 # 1. vbmeta parcheado: byte 0x7b = 0x03 (flags 3, desactiva la verificación)
 cp "$VBMETA_DIR/vbmeta.img" "$OUT/vbmeta.img"
-python3 - "$OUT/vbmeta.img" <<'PY'
+PYTHON="$(command -v python3 || command -v py)"; "$PYTHON" - "$OUT/vbmeta.img" <<'PY'
 import sys
 p = sys.argv[1]
 with open(p, "r+b") as f:
@@ -45,7 +45,7 @@ else
 fi
 
 # 3. rootfs -> userdata.img en formato raw (Odin no entiende sparse)
-python3 "$(dirname "$0")/sparse2raw.py" "$ROOTFS" "$OUT/userdata.img"
+PYTHON="$(command -v python3 || command -v py)"; "$PYTHON" "$(dirname "$0")/sparse2raw.py" "$ROOTFS" "$OUT/userdata.img"
 echo "userdata  : $(du -h "$OUT/userdata.img" | cut -f1)"
 
 # 4. Los dos tars que espera Odin

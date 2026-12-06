@@ -44,6 +44,7 @@ jobs:
           FILESYSTEM: ${{ vars.FILESYSTEM || 'ext4' }}
           SD: ${{ vars.SD || '0' }}
           SD_ROOTFS_SIZE: ${{ vars.SD_ROOTFS_SIZE || '3G' }}
+          SHRINK: ${{ vars.SHRINK || '' }}
         run: sh build.sh
 
       - name: Log del build (siempre, por si falla)
