@@ -16,7 +16,11 @@ FILESYSTEM="${FILESYSTEM:-ext4}"
 # Timeout de pmbootstrap en segundos: el kernel compila en silencio y el default
 # de CI (900 s) lo mata a mitad de camino.
 PMB_TIMEOUT="${PMB_TIMEOUT:-5400}"
-export UI FILESYSTEM PMB_TIMEOUT
+# SD=1 deja el rootfs en la microSD (root=/dev/mmcblk1p1) en vez de USERDATA,
+# asi el almacenamiento interno del telefono queda intacto.
+SD="${SD:-0}"
+SD_ROOTFS_SIZE="${SD_ROOTFS_SIZE:-3G}"
+export UI FILESYSTEM PMB_TIMEOUT SD SD_ROOTFS_SIZE
 
 echo "== pmbootstrap =="
 if ! command -v pmbootstrap >/dev/null 2>&1; then
@@ -32,6 +36,12 @@ APORTS="$(pmbootstrap config aports)"
 mkdir -p "$APORTS/device/testing"
 cp -r "$WORKDIR/packages/device-samsung-m013f" "$APORTS/device/testing/"
 cp -r "$WORKDIR/packages/linux-samsung-m013f" "$APORTS/device/testing/"
+if [ "$SD" = "1" ]; then
+    # El cmdline del boot image tiene que apuntar a la particion de la microSD
+    cp "$APORTS/device/testing/device-samsung-m013f/deviceinfo-sd" \
+       "$APORTS/device/testing/device-samsung-m013f/deviceinfo"
+    echo "SD=1: root=/dev/mmcblk1p1, rootfs de $SD_ROOTFS_SIZE en la tarjeta"
+fi
 pmbootstrap checksum device-samsung-m013f linux-samsung-m013f
 
 echo "== configuracion =="
@@ -62,6 +72,25 @@ pmbootstrap install --password cyberdeck --filesystem "$FILESYSTEM"
 rm -rf "$OUT"
 pmbootstrap export "$OUT"
 ls -la "$OUT"
+
+if [ "$SD" = "1" ]; then
+    echo "== rootfs para la microSD =="
+    ROOTFS="$(ls "$OUT"/*.img 2>/dev/null | grep -v -E "boot\.img$" | head -1)"
+    RAW="$OUT/rootfs-sd.img"
+    if head -c 4 "$ROOTFS" | od -An -tx4 | grep -qi "3aff26ed"; then
+        echo "la imagen es sparse: se convierte a raw"
+        simg2img "$ROOTFS" "$RAW"
+    else
+        cp "$ROOTFS" "$RAW"
+    fi
+    e2fsck -fy "$RAW" || true
+    resize2fs -f "$RAW" "$SD_ROOTFS_SIZE"
+    truncate -s "$SD_ROOTFS_SIZE" "$RAW"
+    e2fsck -fy "$RAW" || true
+    rm -f "$ROOTFS"
+    mv "$RAW" "$OUT/rootfs-sd.img"
+    ls -la "$OUT"
+fi
 
 echo "== nota =="
 echo "La particion BOOT del telefono mide 32 MB: si boot.img no entra, hay que"
