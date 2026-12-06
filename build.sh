@@ -46,7 +46,16 @@ pmbootstrap config service_manager openrc
 echo "== kernel y device =="
 # El kernel compila en silencio: sin subir el timeout, pmbootstrap lo mata a los
 # 900 s (que es el default cuando detecta CI).
+set +e
 pmbootstrap -t "$PMB_TIMEOUT" build linux-samsung-m013f device-samsung-m013f
+rc=$?
+set -e
+if [ "$rc" -ne 0 ]; then
+    WORK="$(pmbootstrap config work)"
+    echo "---- ultimas lineas de $WORK/log.txt ----"
+    tail -n 150 "$WORK/log.txt" 2>/dev/null || sudo tail -n 150 "$WORK/log.txt" 2>/dev/null || true
+    exit "$rc"
+fi
 
 echo "== instalacion y export =="
 pmbootstrap install --password cyberdeck --filesystem "$FILESYSTEM"

@@ -26,11 +26,37 @@ jobs:
           sudo apt-get install -y -qq qemu-user-static || sudo apt-get install -y -qq qemu-user binfmt-support
           sudo modprobe loop || true
 
+      # El kernel son 40 minutos: con el ccache y los .apk cacheados, cada
+      # iteracion posterior baja a minutos.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.local/var/pmbootstrap/cache_ccache_armv7
+            ~/.local/var/pmbootstrap/packages
+          key: pmos-m013f-${{ hashFiles('packages/linux-samsung-m013f/**') }}
+          restore-keys: pmos-m013f-
+
       - name: Build de la imagen
         env:
           UI: ${{ vars.UI || 'xfce4' }}
           FILESYSTEM: ${{ vars.FILESYSTEM || 'ext4' }}
         run: sh build.sh
+
+      - name: Log del build (siempre, por si falla)
+        if: always()
+        run: |
+          WORK="$(pmbootstrap config work 2>/dev/null || echo '')"
+          if [ -n "$WORK" ] && [ -f "$WORK/log.txt" ]; then
+            tail -n 400 "$WORK/log.txt" > build-log.txt 2>/dev/null || true
+          fi
+          ls -la out/ 2>/dev/null || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: build-log
+          path: build-log.txt
+          if-no-files-found: ignore
 
       - name: Tamaños
         run: |
