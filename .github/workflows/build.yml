@@ -87,6 +87,17 @@ jobs:
           echo "BOOT del telefono: 32 MB (65536 sectores x 512)"
           ls -la out/
 
+      # Solo el boot.img: pesa 30 MB y permite flashear el kernel sin esperar
+      # a que baje el rootfs entero (que va en el artefacto 'images').
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: boot
+          path: |
+            out/boot.img
+            out/dtbs
+          if-no-files-found: ignore
+
       - uses: actions/upload-artifact@v4
         with:
           name: images
