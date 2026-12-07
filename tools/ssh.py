@@ -23,5 +23,6 @@ while True:
         while chan.recv_ready():
             out += chan.recv(65536)
         break
-sys.stdout.write(out.decode("utf-8", "replace"))
+sys.stdout.buffer.write(out)
+sys.stdout.flush()
 client.close()
