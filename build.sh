@@ -157,6 +157,13 @@ if [ -n "${CLEAN_ROOTFS:-}" ]; then
         # "Permission denied while populating file system" y tumban el build.
         find "$ROOTFS_DIR" -name '*.lock' -delete 2>/dev/null || true
         chmod -R u+rwX "$ROOTFS_DIR" 2>/dev/null || true
+        # pmbootstrap deja "/boot ext2" en el fstab, pero el filesystem de boot
+        # es ext4 y el driver ext2 no lo monta (usa extents): el servicio
+        # localmount falla con "wrong fs type, bad superblock".
+        if [ -f "$ROOTFS_DIR/etc/fstab" ]; then
+            sed -i 's| /boot ext2 | /boot ext4 |' "$ROOTFS_DIR/etc/fstab"
+            cat "$ROOTFS_DIR/etc/fstab"
+        fi
         mkfs.ext4 -q -F -L pmOS_root \
             -U 646ccd52-beb9-4ea0-97bf-2c84245321a3 \
             -O ^64bit,^metadata_csum,^metadata_csum_seed \
