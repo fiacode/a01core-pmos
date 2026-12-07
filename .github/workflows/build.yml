@@ -35,7 +35,8 @@ jobs:
         with:
           path: |
             ~/.local/var/pmbootstrap/cache_ccache_armv7
-            ~/.local/var/pmbootstrap/packages
+            # NO cachear packages/: el APKINDEX local va firmado con las claves
+            # abuild de la corrida y apk lo rechaza como UNTRUSTED signature
           key: pmos-m013f-${{ hashFiles('packages/linux-samsung-m013f/**') }}
           restore-keys: pmos-m013f-
 
@@ -53,7 +54,8 @@ jobs:
         with:
           path: |
             ~/.local/var/pmbootstrap/cache_ccache_armv7
-            ~/.local/var/pmbootstrap/packages
+            # NO cachear packages/: el APKINDEX local va firmado con las claves
+            # abuild de la corrida y apk lo rechaza como UNTRUSTED signature
           key: pmos-m013f-${{ hashFiles('packages/linux-samsung-m013f/**') }}
 
       - name: Log del build (siempre, por si falla)
