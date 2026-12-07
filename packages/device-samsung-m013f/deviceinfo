@@ -30,6 +30,12 @@ deviceinfo_flash_offset_dtb="0x04000000"
 deviceinfo_bootimg_append_seandroidenforce="true"
 deviceinfo_flash_heimdall_partition_kernel="boot"
 deviceinfo_flash_heimdall_partition_rootfs="userdata"
+
+# USB gadget: con el PID por defecto (0xD001) el adb de Windows no enumera el
+# dispositivo (fallo del BOS header, solo en enlaces USB 3.0). Con el PID
+# estandar de Google el PC lo ve bien, como con TWRP.
+deviceinfo_usb_idVendor="0x18D1"
+deviceinfo_usb_idProduct="0x6860"
 deviceinfo_flash_heimdall_partition_vbmeta="vbmeta"
 deviceinfo_flash_sparse="true"
 deviceinfo_create_initfs_extra="true"

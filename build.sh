@@ -142,3 +142,24 @@ fi
 echo "== nota =="
 echo "La particion BOOT del telefono mide 32 MB: si boot.img no entra, hay que"
 echo "reducir el initramfs (deviceinfo_initfs_compression) antes de seguir."
+
+# Plan B: recrear el rootfs SIN los features que el e2fsck de busybox (el unico
+# que hay en el initramfs de pmOS) no entiende. Con 64bit/metadata_csum el
+# initramfs hace "e2fsck -p", falla con >=4 y aborta con
+# "Filesystem needs manual repair (fsck)", aunque el fs este impecable.
+# El UUID y el label tienen que ser los que espera el cmdline del boot.img.
+if [ -n "${CLEAN_ROOTFS:-}" ]; then
+    echo "== recrear el rootfs sin 64bit/metadata_csum =="
+    ROOTFS_DIR="$WORK/chroot_rootfs_samsung-m013f"
+    if [ -d "$ROOTFS_DIR" ]; then
+        mkfs.ext4 -q -F -L pmOS_root \
+            -U 646ccd52-beb9-4ea0-97bf-2c84245321a3 \
+            -O ^64bit,^metadata_csum,^metadata_csum_seed \
+            -d "$ROOTFS_DIR" "$OUT/rootfs-plain.img" 1295M
+        echo "--- chequeo con el e2fsck viejo (busybox) no disponible aqui; ---"
+        e2fsck -fn "$OUT/rootfs-plain.img" 2>&1 | tail -4 || true
+        ls -la "$OUT/rootfs-plain.img"
+    else
+        echo "aviso: no encuentro el arbol del rootfs en $ROOTFS_DIR"
+    fi
+fi
