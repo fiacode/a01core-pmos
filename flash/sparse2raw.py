@@ -1,10 +1,16 @@
 #!/usr/bin/env python3
-"""Convert an Android sparse image into a raw image.
+"""Convierte la imagen sparse de pmbootstrap (rootfs con subparticiones) a raw.
 
-pmbootstrap exports the rootfs as a sparse image (deviceinfo_flash_sparse="true"),
-which is what heimdall wants. Odin/UMS wants a raw image, so we expand it here.
+La imagen que exporta pmbootstrap para este dispositivo es un disco GPT con
+particiones ext4 dentro, comprimido en formato sparse de Android. Odin (UMS) y
+el dd del telefono necesitan la imagen cruda.
 
-Sparse format: header of 28 bytes, then chunks.
+Nota: pmbootstrap escribe el campo total_sz de los chunks RAW con 12 bytes de
+mas (el tamaño del chunk header). Los datos reales son chunk_sz * blk_sz, que es
+lo que se lee aqui; asi se reconstruye el disco con el GPT y los UUID correctos
+(comprobado contra pmos_root_uuid del cmdline del boot.img).
+
+Uso: python3 sparse2raw.py in.simg out.img
 """
 import struct
 import sys
@@ -21,40 +27,58 @@ def main() -> int:
         print("usage: sparse2raw.py in.simg out.img", file=sys.stderr)
         return 1
     src, dst = sys.argv[1], sys.argv[2]
+
     with open(src, "rb") as f:
-        magic = struct.unpack("<I", f.read(4))[0]
+        head = f.read(28)
+        magic, _major, _minor, file_hdr_sz, chunk_hdr_sz, blk_sz, total_blks, total_chunks, _cs = struct.unpack(
+            "<IHHHHIIII", head
+        )
         if magic != SPARSE_MAGIC:
-            # already raw: copy as is
-            with open(dst, "wb") as o:
-                o.write(open(src, "rb").read())
-            print("not sparse, copied as is")
+            print("no es una imagen sparse: se copia tal cual", file=sys.stderr)
+            with open(dst, "wb") as o, open(src, "rb") as i:
+                o.write(i.read())
             return 0
-        major, minor, file_hdr_sz, chunk_hdr_sz, blk_sz, total_blks, total_chunks, checksum = struct.unpack(
-            "<HHHHIIII", f.read(24)
+
+        print(
+            f"sparse: blk={blk_sz} bloques={total_blks} "
+            f"({total_blks * blk_sz / 1024 / 1024:.0f} MB) chunks={total_chunks}"
         )
         f.seek(file_hdr_sz)
-        print(f"sparse v{major}.{minor}: blk={blk_sz} blocks={total_blks} chunks={total_chunks}")
+        written = 0
         with open(dst, "wb") as out:
-            written = 0
             for _ in range(total_chunks):
-                ctype, _reserved, chunk_sz, total_sz = struct.unpack("<HHII", f.read(chunk_hdr_sz))
+                ch = f.read(chunk_hdr_sz)
+                if len(ch) < chunk_hdr_sz:
+                    break
+                ctype, _res, chunk_sz, _total_sz = struct.unpack("<HHII", ch)
                 if ctype == CHUNK_RAW:
-                    data = f.read(total_sz)
+                    data = f.read(chunk_sz * blk_sz)
                     out.write(data)
                     written += len(data)
                 elif ctype == CHUNK_FILL:
                     fill = f.read(4)
-                    out.write(fill * (chunk_sz * blk_sz))
+                    # el valor de relleno son 4 bytes: se repite cada 4 bytes
+                    out.write(fill * ((chunk_sz * blk_sz) // 4))
                     written += chunk_sz * blk_sz
                 elif ctype == CHUNK_DONT_CARE:
                     out.write(b"\0" * (chunk_sz * blk_sz))
                     written += chunk_sz * blk_sz
                 elif ctype == CHUNK_CRC32:
-                    f.read(total_sz)
+                    f.read(4)
                 else:
-                    print(f"unknown chunk type {ctype:#x}", file=sys.stderr)
+                    print(f"chunk desconocido {ctype:#x}", file=sys.stderr)
                     return 2
-        print(f"wrote {written} bytes")
+        print(f"escrito {written} bytes ({written / 1024 / 1024:.0f} MB)")
+
+    # Comprobacion: el disco reconstruido tiene que tener GPT y el rootfs
+    with open(dst, "rb") as f:
+        mbr = f.read(512)
+        f.seek(512)
+        gpt = f.read(8)
+        if mbr[510:512] == b"\x55\xaa" and gpt == b"EFI PART":
+            print("GPT: ok")
+        else:
+            print("aviso: no se ve el GPT en el principio de la imagen", file=sys.stderr)
     return 0
 
 
