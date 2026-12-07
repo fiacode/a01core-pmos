@@ -36,6 +36,12 @@ deviceinfo_flash_heimdall_partition_rootfs="userdata"
 # estandar de Google el PC lo ve bien, como con TWRP.
 deviceinfo_usb_idVendor="0x18D1"
 deviceinfo_usb_idProduct="0x6860"
+# La funcion USB de red: "rndis.usb0" y no "ncm.usb0" (el default de pmOS).
+# Con NCM, el driver "UsbNcm Host Device" de Windows 11 no logra arrancar la
+# interfaz (ProblemCode 10) y el telefono queda sin IP ni datos; con RNDIS el
+# driver de Windows funciona. El kernel ya trae USB_U_ETHER, USB_F_RNDIS y
+# USB_CONFIGFS_RNDIS, asi que no hace falta recompilar el kernel.
+deviceinfo_usb_network_function="rndis.usb0"
 deviceinfo_flash_heimdall_partition_vbmeta="vbmeta"
 deviceinfo_flash_sparse="true"
 deviceinfo_create_initfs_extra="true"
