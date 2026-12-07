@@ -2,7 +2,7 @@
 # Port for the Samsung Galaxy A01 Core (SM-A013F/G/M) and the Galaxy M01 Core
 # (SM-M013F): same board, MediaTek MT6739.
 # Sources: Minha-D/postmarketOS-samsung-m013f and MADHacker912/cyberos-m013f
-maintainer="itsfrancito"
+maintainer="fiacode <fiacode@users.noreply.github.com>"
 pkgname=device-samsung-m013f
 pkgdesc="Samsung Galaxy A01 Core / M01 Core (MediaTek MT6739)"
 pkgver=1

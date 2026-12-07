@@ -28,9 +28,10 @@ jobs:
           sudo apt-get install -y -qq android-sdk-libsparse-utils || true
           sudo modprobe loop || true
 
-      # El kernel son 40 minutos: con el ccache y los .apk cacheados, cada
-      # iteracion posterior baja a minutos.
-      - uses: actions/cache@v4
+      # El kernel son 40 minutos: con el ccache cacheado, cada iteracion posterior
+      # baja a minutos. Restore y save van separados para poder guardar el cache
+      # aunque el job falle despues (si no, se pierde la compilacion entera).
+      - uses: actions/cache/restore@v4
         with:
           path: |
             ~/.local/var/pmbootstrap/cache_ccache_armv7
@@ -47,6 +48,14 @@ jobs:
           SHRINK: ${{ vars.SHRINK || '' }}
         run: sh build.sh
 
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: |
+            ~/.local/var/pmbootstrap/cache_ccache_armv7
+            ~/.local/var/pmbootstrap/packages
+          key: pmos-m013f-${{ hashFiles('packages/linux-samsung-m013f/**') }}
+
       - name: Log del build (siempre, por si falla)
         if: always()
         run: |
@@ -61,6 +70,14 @@ jobs:
         with:
           name: build-log
           path: build-log.txt
+          if-no-files-found: ignore
+
+      # El .apk del kernel, por si hay que reutilizarlo sin recompilar
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kernel-apk
+          path: ~/.local/var/pmbootstrap/packages
           if-no-files-found: ignore
 
       - name: Tamaños
