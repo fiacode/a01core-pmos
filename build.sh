@@ -81,27 +81,43 @@ shrink_rootfs() {
     dst="$2"
     size="$3"
     echo "== reduciendo el rootfs a $size =="
+    echo "-- formato de la imagen exportada --"
+    file "$src" || true
+    head -c 16 "$src" | od -An -tx1 || true
     if head -c 4 "$src" | od -An -tx4 | grep -qi "3aff26ed"; then
-        echo "la imagen es sparse: se convierte a raw"
-        simg2img "$src" "$dst"
+        echo "la imagen es sparse (android): se convierte a raw"
+        simg2img "$src" "$dst" || { echo "simg2img fallo"; return 1; }
     else
         cp "$src" "$dst"
     fi
+    echo "-- formato tras la conversion --"
+    file "$dst" || true
     e2fsck -fy "$dst" || true
-    resize2fs -f "$dst" "$size"
+    resize2fs -f "$dst" "$size" || { echo "resize2fs fallo"; return 1; }
     truncate -s "$size" "$dst"
     e2fsck -fy "$dst" || true
+    echo "-- resultado --"
+    file "$dst" || true
+    ls -la "$dst"
 }
 
 if [ "$SD" = "1" ]; then
     ROOTFS="$(ls "$OUT"/*.img 2>/dev/null | grep -v -E "boot\.img$" | head -1)"
-    shrink_rootfs "$ROOTFS" "$OUT/rootfs-sd.img" "$SD_ROOTFS_SIZE"
-    rm -f "$ROOTFS"
+    if shrink_rootfs "$ROOTFS" "$OUT/rootfs-sd.img" "$SD_ROOTFS_SIZE"; then
+        rm -f "$ROOTFS"
+    else
+        echo "aviso: no se pudo reducir la imagen, se deja la original"
+        rm -f "$OUT/rootfs-sd.img"
+    fi
     ls -la "$OUT"
 elif [ -n "${SHRINK:-}" ]; then
     ROOTFS="$(ls "$OUT"/*.img 2>/dev/null | grep -v -E "boot\.img$" | head -1)"
-    shrink_rootfs "$ROOTFS" "$OUT/rootfs.img" "$SHRINK"
-    rm -f "$ROOTFS"
+    if shrink_rootfs "$ROOTFS" "$OUT/rootfs.img" "$SHRINK"; then
+        rm -f "$ROOTFS"
+    else
+        echo "aviso: no se pudo reducir la imagen, se deja la original"
+        rm -f "$OUT/rootfs.img"
+    fi
     ls -la "$OUT"
 fi
 
