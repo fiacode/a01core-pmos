@@ -47,6 +47,13 @@ jobs:
           SD: ${{ vars.SD || '0' }}
           SD_ROOTFS_SIZE: ${{ vars.SD_ROOTFS_SIZE || '3G' }}
           SHRINK: ${{ vars.SHRINK || '' }}
+          # Sin esto, build.sh nunca genera out/rootfs-plain.img (el rootfs sin
+          # 64bit/metadata_csum) y el artefacto 'images' no trae el rootfs.
+          CLEAN_ROOTFS: '1'
+          # UUIDs que espera el cmdline del boot.img, para que el /etc/fstab
+          # del rootfs apunte a las mismas particiones.
+          PMOS_BOOTUUID: '1956cf2b-7afc-41d9-9331-8f826ea4776f'
+          PMOS_ROOTUUID: '646ccd52-beb9-4ea0-97bf-2c84245321a3'
         run: sh build.sh
 
       - uses: actions/cache/save@v4
