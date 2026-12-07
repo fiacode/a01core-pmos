@@ -69,9 +69,27 @@ fi
 
 echo "== instalacion y export =="
 pmbootstrap install --password cyberdeck --filesystem "$FILESYSTEM"
+WORK="$(pmbootstrap config work)"
 rm -rf "$OUT"
 pmbootstrap export "$OUT"
 ls -la "$OUT"
+
+# Imagen del rootfs lista para Odin (UMS) o para la microSD: un ext4 plano,
+# hecho desde el arbol ya instalado con mkfs.ext4 -d. No depende del formato
+# que pmbootstrap exporte (que es un contenedor con subparticiones y no se
+# puede escribir tal cual en una particion).
+if [ -n "${SHRINK:-}${SD:-}" ]; then
+    ROOTFS_DIR="$WORK/chroot_rootfs_samsung-m013f"
+    if [ -d "$ROOTFS_DIR" ]; then
+        SIZE="${SHRINK:-${SD_ROOTFS_SIZE:-3G}}"
+        echo "== imagen ext4 del rootfs ($SIZE) desde el arbol instalado =="
+        mkfs.ext4 -q -F -L pmrootfs -d "$ROOTFS_DIR" "$OUT/rootfs.img" "$SIZE" || {
+            echo "aviso: mkfs.ext4 -d fallo"
+        }
+        file "$OUT/rootfs.img" 2>/dev/null || true
+        ls -la "$OUT/rootfs.img" 2>/dev/null || true
+    fi
+fi
 
 # Reduce la imagen del rootfs: la de USERDATA sale de 12 GB (poco usada) y la
 # escritura por Odin/fastboot tardaria Ages; 3 GB alcanzan de sobra y la
