@@ -152,6 +152,11 @@ if [ -n "${CLEAN_ROOTFS:-}" ]; then
     echo "== recrear el rootfs sin 64bit/metadata_csum =="
     ROOTFS_DIR="$WORK/chroot_rootfs_samsung-m013f"
     if [ -d "$ROOTFS_DIR" ]; then
+        # mkfs.ext4 -d copia el arbol con el usuario del runner: los ficheros
+        # que el chroot dejo como root (p.ej. /etc/.pwd.lock) dan
+        # "Permission denied while populating file system" y tumban el build.
+        find "$ROOTFS_DIR" -name '*.lock' -delete 2>/dev/null || true
+        chmod -R u+rwX "$ROOTFS_DIR" 2>/dev/null || true
         mkfs.ext4 -q -F -L pmOS_root \
             -U 646ccd52-beb9-4ea0-97bf-2c84245321a3 \
             -O ^64bit,^metadata_csum,^metadata_csum_seed \
