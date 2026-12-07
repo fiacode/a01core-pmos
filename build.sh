@@ -157,6 +157,12 @@ if [ -n "${CLEAN_ROOTFS:-}" ]; then
         # localmount falla con "wrong fs type, bad superblock".
         # Todo esto va con sudo: el chroot deja ficheros de root (p.ej.
         # /etc/.pwd.lock) y mkfs.ext4 -d no los puede copiar sin permisos.
+        # pmbootstrap deja /proc (y /sys) montados dentro del arbol: mkfs.ext4 -d
+        # intenta copiar /proc/self/auxv y los symlinks que cambian en caliente
+        # y aborta. Se desmontan antes de copiar el arbol.
+        sudo umount -R "$ROOTFS_DIR/proc" 2>/dev/null || true
+        sudo umount -R "$ROOTFS_DIR/sys" 2>/dev/null || true
+        sudo umount -R "$ROOTFS_DIR/dev" 2>/dev/null || true
         sudo find "$ROOTFS_DIR" -name '*.lock' -delete 2>/dev/null || true
         if [ -f "$ROOTFS_DIR/etc/fstab" ]; then
             sudo sed -i 's| /boot ext2 | /boot ext4 |' "$ROOTFS_DIR/etc/fstab"
