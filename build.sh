@@ -171,7 +171,7 @@ if [ -n "${CLEAN_ROOTFS:-}" ]; then
         sudo mkfs.ext4 -q -F -L pmOS_root \
             -U 646ccd52-beb9-4ea0-97bf-2c84245321a3 \
             -O ^64bit,^metadata_csum,^metadata_csum_seed \
-            -d "$ROOTFS_DIR" "$OUT/rootfs-plain.img" 1295M
+            -d "$ROOTFS_DIR" "$OUT/rootfs-plain.img" 1800M
         sudo chown "$(id -u):$(id -g)" "$OUT/rootfs-plain.img"
         echo "--- chequeo con el e2fsck viejo (busybox) no disponible aqui; ---"
         e2fsck -fn "$OUT/rootfs-plain.img" 2>&1 | tail -4 || true
