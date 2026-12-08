@@ -1,20 +1,29 @@
 --- a/sound/soc/mediatek/codec/mt6357/mtk-soc-codec-6357.c	2026-12-08 15:24:10.845902700 -0300
-+++ b/sound/soc/mediatek/codec/mt6357/mtk-soc-codec-6357.c	2026-12-08 15:24:11.023885800 -0300
-@@ -5996,6 +5996,17 @@
++++ b/sound/soc/mediatek/codec/mt6357/mtk-soc-codec-6357.c	2026-12-08 15:51:44.300558800 -0300
+@@ -5996,6 +5996,26 @@
  		pr_debug("%s(), pdev->dev.of_node = NULL!!!\n", __func__);
  	}
  	pr_debug("%s: dev name %s\n", __func__, dev_name(&pdev->dev));
-+	/*
-+	 * Cheip OS: sin la HAL de audio de MediaTek (que no existe en pmOS)
-+	 * nadie enciende el buffer de reloj de audio ni los amplificadores.
-+	 * Con el buffer apagado, el PCM se queda bloqueado en
-+	 * __snd_pcm_lib_xfer y el watchdog de MTK reinicia el telefono.
-+	 */
++
++/*
++ * Cheip OS: sin la HAL de audio de MediaTek (que no existe en pmOS) nadie
++ * enciende el buffer de reloj de audio ni los amplificadores. Con el buffer
++ * apagado el PCM se queda bloqueado en __snd_pcm_lib_xfer y el watchdog de
++ * MTK reinicia el telefono. Se hace en un late_initcall (y no en el probe)
++ * para no tocar el codec antes de que este listo.
++ */
++static int __init mtk6357_cheip_audio_init(void)
++{
++	usleep_range(500000, 600000);
 +	audckbufEnable(true);
 +	Speaker_Amp_Change(true);
 +	Ext_Speaker_Amp_Change(true);
 +	Audio_Amp_Change(AUDIO_ANALOG_CHANNELS_LEFT1, true);
 +	Audio_Amp_Change(AUDIO_ANALOG_CHANNELS_RIGHT1, true);
++	pr_info("cheip: rutas de audio del codec MT6357 activadas");
++	return 0;
++}
++late_initcall(mtk6357_cheip_audio_init);
  	return snd_soc_register_codec(&pdev->dev,
  				      &soc_mtk_codec, mtk_6357_dai_codecs,
  				      ARRAY_SIZE(mtk_6357_dai_codecs));
