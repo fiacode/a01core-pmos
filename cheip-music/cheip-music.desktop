@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Cheip Music
+Comment=Reproductor de musica
+Icon=multimedia-player
+Exec=python3 /usr/bin/cheip-music
+Terminal=false
+Categories=AudioVideo;Audio;Player;

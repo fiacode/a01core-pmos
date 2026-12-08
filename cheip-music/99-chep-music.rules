@@ -1,0 +1,3 @@
+# Permiso de lectura de los botones del telefono (volumen, auricular, play) para
+# el usuario de escritorio, que es quien corre el reproductor.
+KERNEL=="event*", SUBSYSTEM=="input", GROUP="input", MODE="0660"
