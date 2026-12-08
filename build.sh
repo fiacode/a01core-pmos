@@ -168,10 +168,18 @@ if [ -n "${CLEAN_ROOTFS:-}" ]; then
             sudo sed -i 's| /boot ext2 | /boot ext4 |' "$ROOTFS_DIR/etc/fstab"
             cat "$ROOTFS_DIR/etc/fstab"
         fi
+        # Los .apk descargados se quedan en el arbol del chroot y ocupan mas de
+        # un gigabyte: no hacen falta en el rootfs final.
+        sudo find "$ROOTFS_DIR" -name '*.apk' -delete 2>/dev/null || true
+        sudo rm -rf "$ROOTFS_DIR"/var/cache/apk/* 2>/dev/null || true
+        TREE_MB=$(sudo du -sm "$ROOTFS_DIR" 2>/dev/null | cut -f1)
+        [ -n "${TREE_MB:-}" ] || TREE_MB=2048
+        IMG_MB=$((TREE_MB + 512))
+        echo "arbol del chroot: ${TREE_MB} MB -> imagen de ${IMG_MB} MB"
         sudo mkfs.ext4 -q -F -L pmOS_root \
             -U 646ccd52-beb9-4ea0-97bf-2c84245321a3 \
             -O ^64bit,^metadata_csum,^metadata_csum_seed \
-            -d "$ROOTFS_DIR" "$OUT/rootfs-plain.img" 1800M
+            -d "$ROOTFS_DIR" "$OUT/rootfs-plain.img" "${IMG_MB}M"
         sudo chown "$(id -u):$(id -g)" "$OUT/rootfs-plain.img"
         echo "--- chequeo con el e2fsck viejo (busybox) no disponible aqui; ---"
         e2fsck -fn "$OUT/rootfs-plain.img" 2>&1 | tail -4 || true
