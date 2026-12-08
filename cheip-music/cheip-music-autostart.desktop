@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Cheip Music (auto)
+Exec=python3 /usr/bin/cheip-music
+Terminal=false
+NoDisplay=false
+X-GNOME-Autostart-enabled=true

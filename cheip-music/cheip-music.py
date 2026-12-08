@@ -1,20 +1,17 @@
 #!/usr/bin/env python3
-"""Cheip Music: reproductor de musica para el Samsung Galaxy A01 Core.
+"""Cheip Music: convierte el Samsung Galaxy A01 Core en un reproductor de musica.
 
-Funciona sobre postmarketOS (kernel 4.14 del A01 Core, sin GPU, con la
-pantalla por DRM/modesetting). Decodifica a PCM con mpg123/flac/oggdec y
-reproduce por ALSA con ossaudiodev, sin depender de GStreamer ni de mpv.
+Corre sobre postmarketOS (kernel 4.14 del A01 Core, pantalla por DRM/modesetting,
+codec MT6357). Decodifica a PCM con mpg123/flac/oggdec y reproduce por ALSA con
+ossaudiodev, sin GStreamer ni mpv.
 
-- Interfaz GTK3 a pantalla completa con lista de temas.
-- Botones de hardware (volumen, siguiente, anterior, play/pausa) leidos de
-  /dev/input/event* (hacen falta permisos: ver 99-chep-music.rules).
-- Volumen del codec con amixer (busybox) para que los botones del telefono
-  tambien suban y bajen el volumen de verdad.
+Diseno: replica el aparato de referencia -> reloj y bateria arriba, icono
+grande de la pista al centro y barra de botones abajo. Botones del telefono
+(volumen, siguiente, anterior, play/pausa) leidos de /dev/input/event*.
 """
 
 import os
 import re
-import struct
 import subprocess
 import sys
 import threading
@@ -23,8 +20,7 @@ import time
 import gi
 
 gi.require_version("Gtk", "3.0")
-gi.require_version("Gdk", "3.0")
-from gi.repository import Gdk, GLib, Gtk  # noqa: E402
+from gi.repository import GLib, Gtk  # noqa: E402
 
 AUDIO_EXT = {
     ".mp3": ["mpg123", "--quiet", "--stdout"],
@@ -32,7 +28,7 @@ AUDIO_EXT = {
     ".ogg": ["oggdec", "--quiet", "--output=raw"],
     ".oga": ["oggdec", "--quiet", "--output=raw"],
     ".opus": ["opusdec", "--quiet", "--output=raw"],
-    ".wav": ["cat"],
+    ".wav": ["wav"],
     ".m4a": ["m4adec"],
     ".aac": ["faad"],
 }
@@ -43,15 +39,8 @@ DEFAULT_DIRS = [
     os.path.expanduser("~/Downloads"),
 ]
 
-# Codigos de tecla de Linux (input-event-codes.h)
-KEYS = {
-    114: "volumedown",
-    115: "volumeup",
-    163: "next",
-    164: "playpause",
-    165: "prev",
-    166: "stop",
-}
+KEYS = {114: "volumedown", 115: "volumeup", 163: "next",
+        164: "playpause", 165: "prev", 166: "stop"}
 
 
 def log(msg):
@@ -59,8 +48,28 @@ def log(msg):
     sys.stderr.flush()
 
 
+def battery():
+    """(porcentaje, cargando) leyendo sysfs."""
+    base = "/sys/class/power_supply"
+    try:
+        for name in os.listdir(base):
+            cap = os.path.join(base, name, "capacity")
+            if os.path.exists(cap):
+                with open(cap) as fh:
+                    pct = int(fh.read().strip())
+                status = os.path.join(base, name, "status")
+                charging = False
+                if os.path.exists(status):
+                    with open(status) as fh:
+                        charging = "Charging" in fh.read()
+                return pct, charging
+    except Exception:
+        pass
+    return None, False
+
+
 def codec_volume(delta):
-    """Sube o baja el volumen del codec (busybox amixer)."""
+    """Sube o baja el volumen del codec (amixer de busybox)."""
     try:
         out = subprocess.run(["amixer", "get", "Headphone"],
                              capture_output=True, text=True, timeout=3).stdout
@@ -89,13 +98,16 @@ class Decoder(threading.Thread):
 
     def run(self):
         ext = os.path.splitext(self.path)[1].lower()
+        if ext == ".wav":
+            self.play_wav()
+            return
         cmd = AUDIO_EXT.get(ext)
         if cmd is None:
             self.error = "formato no soportado: %s" % ext
             return
-        cmd = list(cmd) + [self.path]
         try:
-            self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE,
+            self.proc = subprocess.Popen(list(cmd) + [self.path],
+                                         stdout=subprocess.PIPE,
                                          stderr=subprocess.DEVNULL)
         except Exception as exc:
             self.error = str(exc)
@@ -109,10 +121,31 @@ class Decoder(threading.Thread):
         except Exception as exc:
             self.error = str(exc)
         finally:
-            try:
-                self.pcm.close()
-            except Exception:
-                pass
+            self.close()
+
+    def play_wav(self):
+        """Un WAV normal lleva cabecera; a ALSA hay que pasarle solo el PCM."""
+        import wave
+        try:
+            with wave.open(self.path, "rb") as wav:
+                if wav.getnchannels() != 1 or wav.getsampwidth() != 2:
+                    raise ValueError("solo mono 16 bits")
+                self.pcm.setparams((1, 2, wav.getframerate()))
+                while not self.stop_flag:
+                    data = wav.readframes(4096)
+                    if not data:
+                        break
+                    self.pcm.write(data)
+        except Exception as exc:
+            self.error = str(exc)
+        finally:
+            self.close()
+
+    def close(self):
+        try:
+            self.pcm.close()
+        except Exception:
+            pass
 
     def stop(self):
         self.stop_flag = True
@@ -131,32 +164,23 @@ class KeyReader(threading.Thread):
         self.callback = callback
         self.fds = []
 
-    def open_devices(self):
+    def run(self):
         try:
             names = sorted(os.listdir("/dev/input"))
         except OSError:
-            return
+            names = []
         for name in names:
             if not name.startswith("event"):
                 continue
-            path = "/dev/input/" + name
             try:
-                fd = os.open(path, os.O_RDONLY)
+                self.fds.append(os.open("/dev/input/" + name, os.O_RDONLY))
             except OSError:
                 continue
-            try:
-                os.fcntl(fd, 1032, 1)  # F_SETFL O_NONBLOCK
-            except Exception:
-                pass
-            self.fds.append(fd)
-
-    def run(self):
-        self.open_devices()
         if not self.fds:
-            log("sin acceso a /dev/input (faltan permisos: udev rule)")
+            log("sin acceso a /dev/input (faltan permisos: regla de udev)")
             return
         fmt = "llHHi"
-        size = struct.calcsize(fmt)
+        size = struct_size = 16
         while True:
             for fd in self.fds:
                 try:
@@ -166,18 +190,21 @@ class KeyReader(threading.Thread):
                 if not data:
                     continue
                 for off in range(0, len(data) - size + 1, size):
-                    _sec, _usec, etype, code, value = struct.unpack(fmt, data[off:off + size])
-                    if etype != 0x01 or value != 1:
-                        continue
-                    name = KEYS.get(code)
-                    if name:
-                        self.callback(name)
+                    _s, _u, etype, code, value = unpack_event(data[off:off + size])
+                    if etype == 0x01 and value == 1:
+                        name = KEYS.get(code)
+                        if name:
+                            self.callback(name)
 
 
-class CheipMusic(Gtk.ApplicationWindow):
+def unpack_event(chunk):
+    import struct
+    return struct.unpack("llHHi", chunk)
+
+
+class CheipMusic(Gtk.Window):
     def __init__(self):
-        Gtk.ApplicationWindow.__init__(self, application=None,
-                                       title="Cheip Music")
+        Gtk.Window.__init__(self, title="Cheip Music")
         self.set_default_size(720, 1480)
         self.fullscreen()
         self.decoder = None
@@ -187,40 +214,43 @@ class CheipMusic(Gtk.ApplicationWindow):
         self.started = 0.0
         self.pos = 0.0
         self.volume = codec_volume(0) or 50
+        self.show_list = False
 
-        # --- interfaz ---
-        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        root.set_border_width(10)
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.add(root)
 
-        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        self.title = Gtk.Label(label="Cheip Music", xalign=0)
-        self.title.set_ellipsize(3)  # PANGO_ELLIPSIZE_END
-        self.title.set_selectable(True)
-        header.pack_start(self.title, True, True, 0)
-        btn_open = Gtk.Button(label="Carpeta")
-        btn_open.connect("clicked", self.on_open_folder)
-        header.pack_start(btn_open, False, False, 0)
-        root.pack_start(header, False, False, 0)
+        # --- barra superior: reloj y bateria ---
+        top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        top.set_border_width(8)
+        self.clock = Gtk.Label(label="--:--", xalign=0)
+        self.clock.set_ellipsize(3)
+        top.pack_start(self.clock, True, True, 0)
+        self.battery_bar = Gtk.ProgressBar()
+        self.battery_bar.set_show_text(True)
+        self.battery_bar.set_valign(Gtk.Align.CENTER)
+        self.battery_bar.set_size_request(90, -1)
+        top.pack_end(self.battery_bar, False, False, 0)
+        root.pack_start(top, False, False, 0)
 
-        self.info = Gtk.Label(label="Sin reproducción", xalign=0)
-        self.info.set_ellipsize(3)
-        root.pack_start(self.info, False, False, 0)
+        # --- centro: icono grande + titulo ---
+        center = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        center.set_valign(Gtk.Align.CENTER)
+        center.set_halign(Gtk.Align.CENTER)
 
-        self.progress = Gtk.ProgressBar()
-        self.progress.set_show_text(True)
-        root.pack_start(self.progress, False, False, 0)
+        self.cover = Gtk.Image.new_from_icon_name("multimedia-player",
+                                                  Gtk.IconSize.DIALOG)
+        self.cover.set_pixel_size(150)
+        center.pack_start(self.cover, False, False, 0)
 
-        controls = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-        controls.set_halign(Gtk.Align.CENTER)
-        for label, cb in (("Anterior", self.on_prev), ("Play", self.on_play),
-                          ("Pausa", self.on_pause), ("Siguiente", self.on_next),
-                          ("Parar", self.on_stop)):
-            b = Gtk.Button(label=label)
-            b.connect("clicked", cb)
-            controls.pack_start(b, False, False, 0)
-        root.pack_start(controls, False, False, 0)
+        self.title = Gtk.Label(label="Cheip Music")
+        self.title.set_ellipsize(3)
+        center.pack_start(self.title, False, False, 0)
+        self.subtitle = Gtk.Label(label="sin musica")
+        self.subtitle.set_ellipsize(3)
+        center.pack_start(self.subtitle, False, False, 0)
+        root.pack_start(center, True, True, 0)
 
+        # --- lista (oculta por defecto) ---
         self.store = Gtk.ListStore(str, str)
         self.view = Gtk.TreeView(model=self.store)
         self.view.set_headers_visible(False)
@@ -228,16 +258,46 @@ class CheipMusic(Gtk.ApplicationWindow):
         self.view.append_column(Gtk.TreeViewColumn("a", Gtk.CellRendererText(), text=1))
         self.view.get_column(1).set_visible(False)
         self.view.connect("row-activated", self.on_row_activated)
-        scroll = Gtk.ScrolledWindow()
-        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        scroll.add(self.view)
-        root.pack_start(scroll, True, True, 0)
+        self.scroll = Gtk.ScrolledWindow()
+        self.scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.scroll.add(self.view)
+        root.pack_start(self.scroll, True, True, 0)
+        self.scroll.hide()
+
+        # --- progreso ---
+        self.progress = Gtk.ProgressBar()
+        self.progress.set_show_text(True)
+        root.pack_start(self.progress, False, False, 0)
+
+        # --- barra inferior de botones ---
+        bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        bar.set_border_width(6)
+        bar.set_halign(Gtk.Align.CENTER)
+        self.buttons = []
+        for icon, tip, cb in (
+                ("media-skip-previous", "Anterior", self.on_prev),
+                ("media-playback-start", "Play", self.on_play),
+                ("media-playback-pause", "Pausa", self.on_pause),
+                ("media-skip-next", "Siguiente", self.on_next),
+                ("view-list-symbolic", "Lista", self.on_toggle_list),
+                ("folder", "Carpeta", self.on_open_folder)):
+            b = Gtk.Button()
+            img = Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.BUTTON)
+            img.set_pixel_size(36)
+            b.set_relief(Gtk.ReliefStyle.FLAT)
+            b.add(img)
+            b.set_tooltip_text(tip)
+            b.connect("clicked", cb)
+            bar.pack_start(b, True, True, 0)
+            self.buttons.append(b)
+        root.pack_start(bar, False, False, 0)
 
         self.status = Gtk.Label(label="", xalign=0)
+        self.status.set_ellipsize(3)
         root.pack_start(self.status, False, False, 0)
 
-        self.load_dir(os.path.expanduser("~/Music"))
-        GLib.timeout_add(250, self.tick)
+        self.load_dir(DEFAULT_DIRS[0])
+        GLib.timeout_add(500, self.tick)
         KeyReader(self.on_key).start()
         self.connect("destroy", Gtk.main_quit)
 
@@ -245,20 +305,20 @@ class CheipMusic(Gtk.ApplicationWindow):
     def load_dir(self, path):
         self.store.clear()
         self.playlist = []
-        if not path or not os.path.isdir(path):
-            self.status.set_text("carpeta no encontrada: %s" % path)
-            return
-        for root, _dirs, files in os.walk(path):
-            for name in sorted(files):
-                if os.path.splitext(name)[1].lower() in AUDIO_EXT:
-                    full = os.path.join(root, name)
-                    self.playlist.append(full)
-                    self.store.append([name, full])
-        self.status.set_text("%d temas en %s" % (len(self.playlist), path))
+        if path and os.path.isdir(path):
+            for root, _dirs, files in os.walk(path):
+                for name in sorted(files):
+                    if os.path.splitext(name)[1].lower() in AUDIO_EXT:
+                        full = os.path.join(root, name)
+                        self.playlist.append(full)
+                        self.store.append([name, full])
+        self.status.set_text("%d temas" % len(self.playlist))
+        if not self.playlist:
+            self.subtitle.set_text("sin musica en %s" % (path or "?"))
 
     def on_open_folder(self, _btn):
         chooser = Gtk.FileChooserDialog(
-            title="Elegir carpeta de música", parent=self,
+            title="Elegir carpeta de musica", parent=self,
             action=Gtk.FileChooserAction.SELECT_FOLDER)
         chooser.add_buttons("Cancelar", Gtk.ResponseType.CANCEL,
                             "Abrir", Gtk.ResponseType.OK)
@@ -266,11 +326,17 @@ class CheipMusic(Gtk.ApplicationWindow):
             self.load_dir(chooser.get_filename())
         chooser.destroy()
 
-    # --- reproduccion ---
-    def on_row_activated(self, _view, path, _col):
-        idx = path.get_indices()[0]
-        self.play_index(idx)
+    def on_toggle_list(self, _btn):
+        self.show_list = not self.show_list
+        if self.show_list:
+            self.scroll.show()
+        else:
+            self.scroll.hide()
 
+    def on_row_activated(self, _view, path, _col):
+        self.play_index(path.get_indices()[0])
+
+    # --- reproduccion ---
     def play_index(self, idx):
         if not (0 <= idx < len(self.playlist)):
             return
@@ -281,15 +347,17 @@ class CheipMusic(Gtk.ApplicationWindow):
             import ossaudiodev
             self.pcm = ossaudiodev.open("hw:0,0")
         except Exception as exc:
-            self.status.set_text("no se pudo abrir ALSA: %s" % exc)
+            self.status.set_text("ALSA: %s" % exc)
             log("ALSA: %s" % exc)
             return
         self.decoder = Decoder(path, self.pcm)
         self.decoder.start()
         self.started = time.time()
         self.pos = 0.0
-        self.title.set_text(os.path.basename(path))
-        self.info.set_text(path)
+        name = os.path.basename(path)
+        self.title.set_text(os.path.splitext(name)[0])
+        self.subtitle.set_text(name)
+        self.status.set_text("reproduciendo")
 
     def stop_current(self):
         if self.decoder:
@@ -300,9 +368,11 @@ class CheipMusic(Gtk.ApplicationWindow):
     def on_play(self, _b):
         if self.index >= 0 and not self.decoder:
             self.play_index(self.index)
+        elif self.index < 0 and self.playlist:
+            self.play_index(0)
 
     def on_pause(self, _b):
-        if self.pcm and self.decoder and self.decoder.proc:
+        if self.decoder and self.decoder.proc:
             try:
                 self.decoder.proc.send_signal(19)  # SIGSTOP
                 self.status.set_text("en pausa")
@@ -313,8 +383,9 @@ class CheipMusic(Gtk.ApplicationWindow):
         self.stop_current()
         self.index = -1
         self.title.set_text("Cheip Music")
-        self.info.set_text("Sin reproducción")
+        self.subtitle.set_text("sin musica")
         self.progress.set_value(0)
+        self.status.set_text("")
 
     def on_next(self, _b):
         if self.playlist:
@@ -324,7 +395,7 @@ class CheipMusic(Gtk.ApplicationWindow):
         if self.playlist:
             self.play_index((self.index - 1) % len(self.playlist))
 
-    # --- teclado del telefono ---
+    # --- botones del telefono ---
     def on_key(self, name):
         if name == "next":
             self.on_next(None)
@@ -338,29 +409,33 @@ class CheipMusic(Gtk.ApplicationWindow):
         elif name == "stop":
             self.on_stop(None)
         elif name in ("volumeup", "volumedown"):
-            delta = 5 if name == "volumeup" else -5
-            vol = codec_volume(delta)
+            vol = codec_volume(5 if name == "volumeup" else -5)
             if vol is not None:
                 self.volume = vol
                 self.status.set_text("volumen %d%%" % vol)
 
     # --- refresco ---
     def tick(self):
+        now = time.time()
+        self.clock.set_text(time.strftime("%H:%M"))
+        pct, charging = battery()
+        if pct is not None:
+            self.battery_bar.set_fraction(pct / 100.0)
+            self.battery_bar.set_text("%d%%%s" % (pct, " +" if charging else ""))
         if self.decoder:
             if self.decoder.error:
                 self.status.set_text("error: %s" % self.decoder.error)
+                self.decoder = None
             elif self.decoder.proc and self.decoder.proc.poll() is not None:
                 self.status.set_text("terminado")
                 self.decoder = None
             else:
-                self.pos = time.time() - self.started
-                self.progress.set_fraction(min(1.0, (self.pos % 1) if False else 0.0))
+                self.pos = now - self.started
                 self.progress.set_text("%.0f s" % self.pos)
         return True
 
 
 def main():
-    # La pantalla no debe apagarse mientras suena.
     try:
         subprocess.run(["xset", "-dpms", "s", "off"], capture_output=True)
     except Exception:
