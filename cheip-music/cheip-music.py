@@ -23,15 +23,21 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import GLib, Gtk  # noqa: E402
 
 AUDIO_EXT = {
-    ".mp3": ["mpg123", "--quiet", "--stdout"],
-    ".flac": ["flac", "--decode", "--stdout"],
-    ".ogg": ["oggdec", "--quiet", "--output=raw"],
-    ".oga": ["oggdec", "--quiet", "--output=raw"],
-    ".opus": ["opusdec", "--quiet", "--output=raw"],
-    ".wav": ["wav"],
-    ".m4a": ["m4adec"],
-    ".aac": ["faad"],
+    # mpg123/flac/oggdec se fuerzan a 44100 Hz, 2 canales, S16 little endian
+    # para que el PCM sea siempre el mismo y se pueda volcar a paplay.
+    ".mp3": ["mpg123", "--quiet", "--stdout", "--rate", "44100", "--stereo"],
+    ".flac": ["flac", "--decode", "--stdout", "--force-raw-format",
+              "--endian=little", "--sign=signed", "--channels=2",
+              "--bps=16", "--sample-rate=44100"],
+    ".ogg": ["oggdec", "--quiet", "--output=raw", "--rate=44100",
+             "--channels=2", "--endian=little", "--sign=signed"],
+    ".oga": ["oggdec", "--quiet", "--output=raw", "--rate=44100",
+             "--channels=2", "--endian=little", "--sign=signed"],
+    ".wav": ["aplay", "-D", "hw:0,0"],
 }
+
+# Reproductor de PCM crudo por ALSA (paplay = "aplay" leyendo de stdin).
+PCM_PLAYER = ["paplay", "-D", "hw:0,0", "-f", "S16_LE", "-r", "44100", "-c", "2", "-"]
 
 DEFAULT_DIRS = [
     os.path.expanduser("~/Music"),
@@ -86,98 +92,99 @@ def codec_volume(delta):
 
 
 class Decoder(threading.Thread):
-    """Decodifica un archivo a PCM y lo escribe en el dispositivo ALSA."""
+    """Decodifica un archivo y lo reproduce por ALSA.
 
-    def __init__(self, path, pcm):
+    Para MP3/FLAC/Ogg se encadena el decodificador con paplay (que reproduce
+    el PCM por stdin). Para WAV se usa aplay directamente (el ya entiende la
+    cabecera).
+    """
+
+    def __init__(self, path):
         threading.Thread.__init__(self, daemon=True)
         self.path = path
-        self.pcm = pcm
         self.proc = None
+        self.player = None
         self.stop_flag = False
         self.error = None
 
     def run(self):
         ext = os.path.splitext(self.path)[1].lower()
-        if ext == ".wav":
-            self.play_wav()
-            return
         cmd = AUDIO_EXT.get(ext)
         if cmd is None:
             self.error = "formato no soportado: %s" % ext
             return
         try:
-            self.proc = subprocess.Popen(list(cmd) + [self.path],
-                                         stdout=subprocess.PIPE,
-                                         stderr=subprocess.DEVNULL)
+            if ext == ".wav":
+                self.proc = subprocess.Popen(cmd + [self.path],
+                                             stdout=subprocess.DEVNULL,
+                                             stderr=subprocess.DEVNULL)
+            else:
+                self.player = subprocess.Popen(PCM_PLAYER,
+                                              stdin=subprocess.PIPE,
+                                              stdout=subprocess.DEVNULL,
+                                              stderr=subprocess.DEVNULL)
+                self.proc = subprocess.Popen(list(cmd) + [self.path],
+                                             stdout=self.player.stdin,
+                                             stderr=subprocess.DEVNULL)
         except Exception as exc:
             self.error = str(exc)
             return
         try:
-            while not self.stop_flag:
-                chunk = self.proc.stdout.read(8192)
-                if not chunk:
-                    break
-                self.pcm.write(chunk)
+            self.proc.wait()
         except Exception as exc:
             self.error = str(exc)
-        finally:
-            self.close()
-
-    def play_wav(self):
-        """Un WAV normal lleva cabecera; a ALSA hay que pasarle solo el PCM."""
-        import wave
-        try:
-            with wave.open(self.path, "rb") as wav:
-                if wav.getnchannels() != 1 or wav.getsampwidth() != 2:
-                    raise ValueError("solo mono 16 bits")
-                self.pcm.setparams((1, 2, wav.getframerate()))
-                while not self.stop_flag:
-                    data = wav.readframes(4096)
-                    if not data:
-                        break
-                    self.pcm.write(data)
-        except Exception as exc:
-            self.error = str(exc)
-        finally:
-            self.close()
-
-    def close(self):
-        try:
-            self.pcm.close()
-        except Exception:
-            pass
 
     def stop(self):
         self.stop_flag = True
-        if self.proc and self.proc.poll() is None:
-            try:
-                self.proc.terminate()
-            except Exception:
-                pass
+        for proc in (self.proc, self.player):
+            if proc and proc.poll() is None:
+                try:
+                    proc.terminate()
+                except Exception:
+                    pass
 
 
 class KeyReader(threading.Thread):
-    """Lee los botones del telefono por evdev."""
+    """Lee los botones del telefono por evdev.
+
+    OJO: solo se abre el keypad (el que reporta "mtk-kpd"). Si se abriesen
+    todos los /dev/input/event* se robarian los eventos del tactil y la
+    pantalla dejaria de responder al dedo.
+    """
 
     def __init__(self, callback):
         threading.Thread.__init__(self, daemon=True)
         self.callback = callback
         self.fds = []
 
-    def run(self):
+    def keypad_devices(self):
+        """Devuelve los event* que corresponden al teclado de botones."""
+        names = []
         try:
-            names = sorted(os.listdir("/dev/input"))
+            with open("/proc/bus/input/devices") as fh:
+                block = []
+                for line in fh:
+                    if line.startswith("N: Name="):
+                        block = [line]
+                    elif line.startswith("H: Handlers="):
+                        block.append(line)
+                        name = block[0].split("=", 1)[1].strip()
+                        if "kpd" in name.lower() or "keypad" in name.lower():
+                            for ev in block[1].split("=", 1)[1].split():
+                                if ev.startswith("event"):
+                                    names.append("/dev/input/" + ev)
         except OSError:
-            names = []
-        for name in names:
-            if not name.startswith("event"):
-                continue
+            pass
+        return names
+
+    def run(self):
+        for path in self.keypad_devices():
             try:
-                self.fds.append(os.open("/dev/input/" + name, os.O_RDONLY))
+                self.fds.append(os.open(path, os.O_RDONLY))
             except OSError:
                 continue
         if not self.fds:
-            log("sin acceso a /dev/input (faltan permisos: regla de udev)")
+            log("sin acceso al keypad (faltan permisos: regla de udev)")
             return
         fmt = "llHHi"
         size = struct_size = 16
@@ -346,14 +353,7 @@ class CheipMusic(Gtk.Window):
         self.stop_current()
         self.index = idx
         path = self.playlist[idx]
-        try:
-            import ossaudiodev
-            self.pcm = ossaudiodev.open("hw:0,0")
-        except Exception as exc:
-            self.status.set_text("ALSA: %s" % exc)
-            log("ALSA: %s" % exc)
-            return
-        self.decoder = Decoder(path, self.pcm)
+        self.decoder = Decoder(path)
         self.decoder.start()
         self.started = time.time()
         self.pos = 0.0
@@ -366,7 +366,6 @@ class CheipMusic(Gtk.Window):
         if self.decoder:
             self.decoder.stop()
             self.decoder = None
-        self.pcm = None
 
     def on_play(self, _b):
         if self.index >= 0 and not self.decoder:
