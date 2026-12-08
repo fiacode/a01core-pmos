@@ -36,6 +36,7 @@ source="
 	fix-check-lxdialog.patch
 	fix-dtb-generation.patch
 	fix-mtkfb-display.patch
+	fix-mt6357-audio-init.patch
 "
 builddir="$srcdir/$_repository-$_commit"
 _outdir="out"
@@ -71,4 +72,5 @@ ab05f64fb8335e3470359dfcf7e11bf545e7800b350cf19ee722c714f2072cb3ebbd898717eeac98
 182be3c596b9cc267ac108d7cf03fc8c328ccc6b36770800e4dcedea8d1bb65e3f5eacf590c2948f58b1418cc60a1670ba77dde8c259e428d158c31b6e1dbaf5  fix-check-lxdialog.patch
 a7df8f35a946f68120fa9165089477b56e36458472fe5f5e3305093a91eede2aac36845bf20876886db9956e4c4f65c851f286089860efef86fc0fce3f3906cb  fix-dtb-generation.patch
 7da4cb1e735af86503a49c8b2e4aeb0c49e3d44c2c17d1df8c482d8bb15ed00d9e8bae69cde9f494e51a01c7f948ba8f3ed0e88686b04afd524a0d90f0ec194c  fix-mtkfb-display.patch
+e583c857667d9567b5350aafb24283679d17d47ab8eb2f0affa8fc4801daa518ffcc5309b96103f1d483fee05951307c34e4a3f53fede444f2a8ef1ed48122d8  fix-mt6357-audio-init.patch
 "
