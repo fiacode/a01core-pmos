@@ -215,6 +215,8 @@ class CheipMusic(Gtk.Window):
         self.pos = 0.0
         self.volume = codec_volume(0) or 50
         self.show_list = False
+        self.screen_off = False
+        self.last_activity = time.time()
 
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.add(root)
