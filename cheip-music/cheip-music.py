@@ -226,6 +226,7 @@ class CheipMusic(Gtk.Window):
         self.last_activity = time.time()
 
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        root.set_name("cheip-root")
         self.add(root)
 
         # --- barra superior: reloj y bateria ---
@@ -293,7 +294,7 @@ class CheipMusic(Gtk.Window):
             b = Gtk.Button()
             img = Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.BUTTON)
             img.set_pixel_size(36)
-            b.set_relief(Gtk.ReliefStyle.FLAT)
+            b.set_relief(Gtk.ReliefStyle.NONE)
             b.add(img)
             b.set_tooltip_text(tip)
             b.connect("clicked", cb)
@@ -475,8 +476,22 @@ def main():
         subprocess.run(["xset", "-dpms", "s", "off"], capture_output=True)
     except Exception:
         pass
+    # Tema oscuro (el de referencia tiene pantalla negra). Solo tres temas del
+    # sistema tienen gtk-3.0: Default, Emacs (oscuro) y Greybird.
+    try:
+        Gtk.Settings.get_default().set_property("gtk-theme-name", "Emacs")
+    except Exception:
+        pass
+
     app = CheipMusic()
     app.show_all()
+    app.scroll.hide()
+    # "cheip-music /ruta/al.mp3" arranca reproduciendo ese archivo.
+    if len(sys.argv) > 1 and os.path.isfile(sys.argv[1]):
+        path = sys.argv[1]
+        app.playlist = [path]
+        app.store.append([os.path.basename(path), path])
+        app.play_index(0)
     Gtk.main()
 
 
