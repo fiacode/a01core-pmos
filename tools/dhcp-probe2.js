@@ -13,13 +13,13 @@ if (!localIp) {
 const sock = dgram.createSocket({ type: 'udp4', reuseAddr: true });
 sock.on('error', (e) => { console.error('error socket:', e.message); process.exit(1); });
 
-sock.bind(localIp, 68, () => {
+sock.bind(68, localIp, () => {
   sock.setBroadcast(true);
   const xid = Math.floor(Math.random() * 0xffffffff);
   const mac = Buffer.from('aabbccddeeff', 'hex');
   const p = Buffer.alloc(240);
   p.writeUInt8(1, 0); p.writeUInt8(1, 1); p.writeUInt8(6, 2);
-  p.writeUInt16BE(xid, 4);
+  p.writeUInt32BE(xid >>> 0, 4);
   p.writeUInt32BE(0x80000000, 8); p.writeUInt32BE(0, 12);
   mac.copy(p, 28);
   p.writeUInt32BE(0x00008000, 236);

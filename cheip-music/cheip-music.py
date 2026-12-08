@@ -37,7 +37,10 @@ AUDIO_EXT = {
 }
 
 # Reproductor de PCM crudo por ALSA (paplay = "aplay" leyendo de stdin).
-PCM_PLAYER = ["paplay", "-D", "hw:0,0", "-f", "S16_LE", "-r", "44100", "-c", "2", "-"]
+# OJO: el "paplay" de alsa-utils es el de PULSEAUDIO, no el de ALSA.
+# Para meter PCM crudo por ALSA se usa aplay con "-" (stdin).
+PCM_PLAYER = ["aplay", "-D", "hw:0,0", "-f", "S16_LE", "-r", "44100",
+               "-c", "2", "-"]
 
 DEFAULT_DIRS = [
     os.path.expanduser("~/Music"),
