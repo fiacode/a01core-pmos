@@ -163,7 +163,13 @@ if [ -n "${CLEAN_ROOTFS:-}" ]; then
         sudo umount -R "$ROOTFS_DIR/proc" 2>/dev/null || true
         sudo umount -R "$ROOTFS_DIR/sys" 2>/dev/null || true
         sudo umount -R "$ROOTFS_DIR/dev" 2>/dev/null || true
-        sudo find "$ROOTFS_DIR" -name '*.lock' -delete 2>/dev/null || true
+        # /etc/.pwd.lock (lo crea "passwd" en el chroot) es un DIRECTORIO de
+        # root: "find -delete" no lo borra y mkfs.ext4 -d no lo puede copiar
+        # ("Permission denied while opening .pwd.lock"). Se borra con rm -rf.
+        sudo find "$ROOTFS_DIR" -name '*.lock' -exec rm -rf {} + 2>/dev/null || true
+        if [ -d "$ROOTFS_DIR/etc/.pwd.lock" ]; then
+            sudo rm -rf "$ROOTFS_DIR/etc/.pwd.lock"
+        fi
         if [ -f "$ROOTFS_DIR/etc/fstab" ]; then
             sudo sed -i 's| /boot ext2 | /boot ext4 |' "$ROOTFS_DIR/etc/fstab"
             cat "$ROOTFS_DIR/etc/fstab"
@@ -176,10 +182,13 @@ if [ -n "${CLEAN_ROOTFS:-}" ]; then
         [ -n "${TREE_MB:-}" ] || TREE_MB=2048
         IMG_MB=$((TREE_MB + 512))
         echo "arbol del chroot: ${TREE_MB} MB -> imagen de ${IMG_MB} MB"
-        sudo mkfs.ext4 -q -F -L pmOS_root \
+        if ! sudo mkfs.ext4 -q -F -L pmOS_root \
             -U 646ccd52-beb9-4ea0-97bf-2c84245321a3 \
             -O ^64bit,^metadata_csum,^metadata_csum_seed \
-            -d "$ROOTFS_DIR" "$OUT/rootfs-plain.img" "${IMG_MB}M"
+            -d "$ROOTFS_DIR" "$OUT/rootfs-plain.img" "${IMG_MB}M"; then
+            echo "ERROR: no se pudo crear el rootfs plano (mkfs.ext4 -d fallo)"
+            exit 1
+        fi
         sudo chown "$(id -u):$(id -g)" "$OUT/rootfs-plain.img"
         echo "--- chequeo con el e2fsck viejo (busybox) no disponible aqui; ---"
         e2fsck -fn "$OUT/rootfs-plain.img" 2>&1 | tail -4 || true
