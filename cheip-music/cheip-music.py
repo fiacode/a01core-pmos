@@ -299,6 +299,7 @@ class CheipMusic(Gtk.Window):
         self.load_dir(DEFAULT_DIRS[0])
         GLib.timeout_add(500, self.tick)
         KeyReader(self.on_key).start()
+        self.connect("button-press-event", self.on_touch)
         self.connect("destroy", Gtk.main_quit)
 
     # --- lista ---
@@ -397,6 +398,8 @@ class CheipMusic(Gtk.Window):
 
     # --- botones del telefono ---
     def on_key(self, name):
+        if self.wake():
+            return
         if name == "next":
             self.on_next(None)
         elif name == "prev":
@@ -414,6 +417,34 @@ class CheipMusic(Gtk.Window):
                 self.volume = vol
                 self.status.set_text("volumen %d%%" % vol)
 
+    # --- pantalla: se apaga sola cuando no suena y se despierta al tocar ---
+    def wake(self):
+        """Si la pantalla esta dormida, la despierta y devuelve True."""
+        if not self.screen_off:
+            return False
+        self.screen_off = False
+        self.last_activity = time.time()
+        try:
+            subprocess.run(["xset", "dpms", "force", "on"], capture_output=True)
+        except Exception:
+            pass
+        self.status.set_text("")
+        return True
+
+    def on_touch(self, _widget, _event):
+        self.wake()
+
+    def idle_check(self):
+        """Con el reproductor parado, la pantalla se apaga a los 30 s."""
+        if self.decoder or self.screen_off:
+            return
+        if time.time() - self.last_activity > 30:
+            self.screen_off = True
+            try:
+                subprocess.run(["xset", "dpms", "force", "off"], capture_output=True)
+            except Exception:
+                pass
+
     # --- refresco ---
     def tick(self):
         now = time.time()
@@ -423,6 +454,7 @@ class CheipMusic(Gtk.Window):
             self.battery_bar.set_fraction(pct / 100.0)
             self.battery_bar.set_text("%d%%%s" % (pct, " +" if charging else ""))
         if self.decoder:
+            self.last_activity = now
             if self.decoder.error:
                 self.status.set_text("error: %s" % self.decoder.error)
                 self.decoder = None
@@ -432,6 +464,8 @@ class CheipMusic(Gtk.Window):
             else:
                 self.pos = now - self.started
                 self.progress.set_text("%.0f s" % self.pos)
+        else:
+            self.idle_check()
         return True
 
 
